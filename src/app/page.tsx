@@ -1,65 +1,221 @@
-import Image from "next/image";
+'use client';
+
+import { useState, useEffect } from 'react';
+import ChatHistory from '@/components/ChatHistory';
+import ChatArea from '@/components/ChatArea';
+import MessageInput from '@/components/MessageInput';
+
+interface Message {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  timestamp: Date;
+}
+
+interface Chat {
+  id: string;
+  title: string;
+  timestamp: Date;
+  messages: Message[];
+}
 
 export default function Home() {
+  const [chats, setChats] = useState<Chat[]>([]);
+  const [activeChat, setActiveChat] = useState<string | null>(null);
+  const [currentMessages, setCurrentMessages] = useState<Message[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+
+  // Load chats from database on mount
+  useEffect(() => {
+    fetchChats();
+  }, []);
+
+  const fetchChats = async () => {
+    try {
+      const response = await fetch('/api/chats');
+      const data = await response.json();
+
+      const transformedChats = data.map((chat: any) => ({
+        id: chat.id,
+        title: chat.title,
+        timestamp: new Date(chat.updatedAt),
+        messages: chat.messages.map((msg: any) => ({
+          id: msg.id,
+          role: msg.role,
+          content: msg.content,
+          timestamp: new Date(msg.createdAt),
+        })),
+      }));
+
+      setChats(transformedChats);
+      setIsLoading(false);
+    } catch (error) {
+      console.error('Error fetching chats:', error);
+      setIsLoading(false);
+    }
+  };
+
+  const handleNewChat = () => {
+    setActiveChat(null);
+    setCurrentMessages([]);
+  };
+
+  const handleDeleteChat = async (chatId: string) => {
+    try {
+      await fetch(`/api/chats/${chatId}`, {
+        method: 'DELETE',
+      });
+
+      setChats(chats.filter((chat) => chat.id !== chatId));
+      if (activeChat === chatId) {
+        setActiveChat(null);
+        setCurrentMessages([]);
+      }
+    } catch (error) {
+      console.error('Error deleting chat:', error);
+    }
+  };
+
+  const handleSelectChat = (chatId: string) => {
+    setActiveChat(chatId);
+    const chat = chats.find((c) => c.id === chatId);
+    if (chat) {
+      setCurrentMessages(chat.messages);
+    }
+  };
+
+  const handleSendMessage = async (content: string) => {
+    const userMessage: Message = {
+      id: Date.now().toString(),
+      role: 'user',
+      content,
+      timestamp: new Date(),
+    };
+
+    const newMessages = [...currentMessages, userMessage];
+    setCurrentMessages(newMessages);
+    let currentChatId = activeChat;
+
+    try {
+      // If no active chat, create one
+      if (!activeChat) {
+        const response = await fetch('/api/chats', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: content.slice(0, 50) + (content.length > 50 ? '...' : ''),
+            message: content,
+          }),
+        });
+
+        const newChat = await response.json();
+        currentChatId = newChat.id;
+
+        const transformedChat: Chat = {
+          id: newChat.id,
+          title: newChat.title,
+          timestamp: new Date(newChat.updatedAt),
+          messages: newChat.messages.map((msg: any) => ({
+            id: msg.id,
+            role: msg.role,
+            content: msg.content,
+            timestamp: new Date(msg.createdAt),
+          })),
+        };
+
+        setChats([transformedChat, ...chats]);
+        setActiveChat(currentChatId);
+      } else {
+        // Add message to existing chat
+        await fetch('/api/messages', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            chatId: activeChat,
+            role: 'user',
+            content,
+          }),
+        });
+
+        // Update local state
+        setChats(
+          chats.map((chat) =>
+            chat.id === activeChat
+              ? {
+                  ...chat,
+                  messages: newMessages,
+                  timestamp: new Date(),
+                  title: chat.messages.length === 0
+                    ? content.slice(0, 50) + (content.length > 50 ? '...' : '')
+                    : chat.title,
+                }
+              : chat
+          )
+        );
+      }
+
+      // Simulate AI response after 1 second
+      setTimeout(async () => {
+        const assistantContent = "I'm a demo assistant. This is where the AI response would appear!";
+        const assistantMessage: Message = {
+          id: (Date.now() + 1).toString(),
+          role: 'assistant',
+          content: assistantContent,
+          timestamp: new Date(),
+        };
+
+        const updatedMessages = [...newMessages, assistantMessage];
+        setCurrentMessages((prev) =>
+          prev.length === newMessages.length ? updatedMessages : prev
+        );
+
+        // Save assistant message to database
+        if (currentChatId) {
+          await fetch('/api/messages', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              chatId: currentChatId,
+              role: 'assistant',
+              content: assistantContent,
+            }),
+          });
+
+          setChats((prevChats) =>
+            prevChats.map((chat) =>
+              chat.id === currentChatId
+                ? { ...chat, messages: updatedMessages, timestamp: new Date() }
+                : chat
+            )
+          );
+        }
+      }, 1000);
+    } catch (error) {
+      console.error('Error sending message:', error);
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-white dark:bg-zinc-950">
+        <div className="text-zinc-600 dark:text-zinc-400">Loading...</div>
+      </div>
+    );
+  }
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
+    <div className="flex h-screen bg-white dark:bg-zinc-950">
+      <ChatHistory
+        chats={chats}
+        activeChat={activeChat}
+        onSelectChat={handleSelectChat}
+        onNewChat={handleNewChat}
+        onDeleteChat={handleDeleteChat}
+      />
+      <div className="flex-1 flex flex-col">
+        <ChatArea messages={currentMessages} />
+        <MessageInput onSendMessage={handleSendMessage} />
+      </div>
     </div>
   );
 }
