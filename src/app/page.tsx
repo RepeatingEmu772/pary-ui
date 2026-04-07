@@ -35,15 +35,15 @@ export default function Home() {
       const response = await fetch('/api/chats');
       const data = await response.json();
 
-      const transformedChats = data.map((chat: any) => ({
-        id: chat.id,
-        title: chat.title,
-        timestamp: new Date(chat.updatedAt),
-        messages: chat.messages.map((msg: any) => ({
-          id: msg.id,
+      const transformedChats = data.map((session: any) => ({
+        id: session.session_id,
+        title: session.topic || 'New Chat',
+        timestamp: new Date(session.updated_at || session.created_at),
+        messages: session.messages.map((msg: any) => ({
+          id: msg.message_id,
           role: msg.role,
           content: msg.content,
-          timestamp: new Date(msg.createdAt),
+          timestamp: new Date(msg.created_at),
         })),
       }));
 
@@ -109,17 +109,17 @@ export default function Home() {
         });
 
         const newChat = await response.json();
-        currentChatId = newChat.id;
+        currentChatId = newChat.session_id;
 
         const transformedChat: Chat = {
-          id: newChat.id,
-          title: newChat.title,
-          timestamp: new Date(newChat.updatedAt),
+          id: newChat.session_id,
+          title: newChat.topic || 'New Chat',
+          timestamp: new Date(newChat.updated_at || newChat.created_at),
           messages: newChat.messages.map((msg: any) => ({
-            id: msg.id,
+            id: msg.message_id,
             role: msg.role,
             content: msg.content,
-            timestamp: new Date(msg.createdAt),
+            timestamp: new Date(msg.created_at),
           })),
         };
 
